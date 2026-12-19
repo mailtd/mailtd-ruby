@@ -1,0 +1,20 @@
+# frozen_string_literal: true
+
+require "json"
+require "net/http"
+require "time"
+require "uri"
+
+require_relative "mailtd/version"
+require_relative "mailtd/errors"
+require_relative "mailtd/transport"
+require_relative "mailtd/resource"
+require_relative "mailtd/mailboxes"
+require_relative "mailtd/inbox_stream"
+require_relative "mailtd/private_message"
+require_relative "mailtd/rules"
+require_relative "mailtd/catch_all"
+require_relative "mailtd/webhooks"
+require_relative "mailtd/tokens"
+require_relative "mailtd/workspace"
+require_relative "mailtd/client"

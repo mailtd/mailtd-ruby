@@ -1,0 +1,22 @@
+name: Publish to RubyGems
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+      - run: bundle exec rake test
+      - uses: rubygems/configure-rubygems-credentials@v1
+      - run: |
+          gem build mailtd.gemspec
+          gem push mailtd-*.gem
