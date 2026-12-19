@@ -5,6 +5,8 @@
 </p>
 
 <p align="center">
+  <a href="https://rubygems.org/gems/mailtd"><img src="https://img.shields.io/gem/v/mailtd" alt="RubyGems Version"></a>
+  <a href="https://rubygems.org/gems/mailtd"><img src="https://img.shields.io/gem/dt/mailtd" alt="RubyGems Downloads"></a>
   <img src="https://img.shields.io/badge/Ruby-3.2%2B-CC342D" alt="Ruby 3.2+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4C9A2A" alt="MIT License"></a>
 </p>
