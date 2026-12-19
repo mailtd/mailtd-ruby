@@ -1,12 +1,16 @@
 # frozen_string_literal: true
 
+require_relative "proof_of_work"
+
 module MailTd
   # Password-protected personal mailboxes, including mail on verified custom domains.
   class Mailboxes < Resource
     POLL_INTERVAL = 2
 
-    def list_system_domains
-      rows(@http.get("/system-domains"), "domains").map do |item|
+    def list_system_domains(retries: true)
+      rows(@http.get("/system-domains", retries:), "domains").filter_map do |item|
+        next if @http.guest? && item["pro_only"]
+
         domain_name(item)
         item.slice("id", "domain", "default", "pro_only", "sort_order")
       end
@@ -34,16 +38,23 @@ module MailTd
     end
 
     def create(address:, password:)
-      session("/accounts", address:, password:)
+      validate_password(password)
+      account = if @http.guest?
+                  ProofOfWork.create(@http, address:, password:)
+                else
+                  @http.write(:post, "/accounts", { address:, password: })
+                end
+      validate_session(account)
     end
 
     # Issue a mailbox token without changing the client's current credential.
     def exchange_token(address:, password:)
-      session("/token", address:, password:)
+      validate_password(password)
+      validate_session(@http.write(:post, "/token", { address:, password: }))
     end
 
     def switch_history_mailbox(account_id)
-      session("/history/mailboxes/#{segment(account_id)}/switch")
+      validate_session(@http.write(:post, "/history/mailboxes/#{segment(account_id)}/switch"))
     end
 
     def get(account_id)
@@ -154,14 +165,15 @@ module MailTd
 
     private
 
-    def session(path, **credentials)
-      unless credentials.empty?
-        password = credentials.fetch(:password)
-        raise ArgumentError, "Expected a mailbox password" unless password.is_a?(String) && !password.empty?
-      end
+    def validate_password(password)
+      raise ArgumentError, "Expected a mailbox password" unless password.is_a?(String) && !password.empty?
+    end
 
-      account = @http.write(:post, path, credentials.empty? ? nil : credentials)
-      unless account && %w[id address token].all? { |key| account[key].is_a?(String) && !account[key].strip.empty? }
+    def validate_session(account)
+      raise ProtocolError, "Unexpected mailbox proof challenge" if account && account["status"] == "retry"
+
+      unless account && Transport.valid_token?(account["token"]) &&
+             %w[id address].all? { |key| account[key].is_a?(String) && !account[key].strip.empty? }
         raise ProtocolError, "Incomplete mailbox session"
       end
 
@@ -174,7 +186,7 @@ module MailTd
 
     def domain_name(item)
       name = item["domain"]
-      raise ProtocolError, "Missing mailbox domain" unless name.is_a?(String) && !name.empty?
+      raise ProtocolError, "Missing mailbox domain" unless name.is_a?(String) && !name.strip.empty?
 
       name
     end

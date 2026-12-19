@@ -2,6 +2,7 @@
 
 module MailTd
   class Transport
+    GUEST = Object.new.freeze
     MAX_RETRY_DELAY = 30
     RETRYABLE_STATUSES = [429, 503].freeze
     METHODS = {
@@ -10,8 +11,13 @@ module MailTd
 
     attr_reader :timeout
 
+    def self.valid_token?(token)
+      token.is_a?(String) && token.match?(/\A[!-~]+\z/)
+    end
+
     def initialize(token:, base_url:, timeout:, max_retries:)
-      unless token.is_a?(String) && token.match?(/\A[!-~]+\z/)
+      @guest = GUEST.equal?(token)
+      unless guest? || Transport.valid_token?(token)
         raise ArgumentError, "Supply the API token without the Bearer prefix"
       end
       unless max_retries.is_a?(Integer) && max_retries.between?(0, 10)
@@ -23,8 +29,10 @@ module MailTd
 
       @uri = normalize_url(base_url)
       @max_retries = max_retries
-      @api_token = token.start_with?("td_", "tm_pro_")
-      @headers = { "Authorization" => "Bearer #{token}", "User-Agent" => "mailtd-ruby/#{VERSION}" }.freeze
+      @api_token = !guest? && token.start_with?("td_", "tm_pro_")
+      @headers = { "User-Agent" => "mailtd-ruby/#{VERSION}" }
+      @headers["Authorization"] = "Bearer #{token}" unless guest?
+      @headers.freeze
     end
 
     def inspect
@@ -33,6 +41,10 @@ module MailTd
 
     def api_token?
       @api_token
+    end
+
+    def guest?
+      @guest
     end
 
     def get(path, params: {}, accept: "application/json", timeout: @timeout, retries: true)
@@ -63,7 +75,7 @@ module MailTd
       end
     end
 
-    def write(method, path, body = nil, params: {}, raw: false)
+    def write(method, path, body = nil, params: {}, raw: false, with_status: false)
       request = METHODS.fetch(method).new(target(path, params), @headers)
       request["Accept"] = "application/json"
       if raw
@@ -75,9 +87,8 @@ module MailTd
       end
 
       response = perform(request, @timeout)
-      return if response.code == "204"
-
-      json_object(response.body)
+      data = json_object(response.body) unless response.code == "204"
+      with_status ? [response.code.to_i, data] : data
     end
 
     def stream(path, &on_chunk)

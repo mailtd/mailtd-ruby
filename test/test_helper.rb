@@ -26,21 +26,31 @@ class MailTdTest < Minitest::Test
     @worker.value
   end
 
-  def reply(body = {}, status: 200, headers: {})
+  def reply(body = {}, status: 200, headers: {}, &handler)
+    @responses << lambda do |request|
+      response_for(handler ? handler.call(request) : body, status, headers)
+    end
+  end
+
+  def response_for(body, status, headers)
     payload = body.is_a?(String) ? body : JSON.generate(body)
     fields = { "Content-Type" => "application/json", "Content-Length" => payload.bytesize,
                "Connection" => "close", "X-Request-Id" => "req-1" }.merge(headers)
     response = +"HTTP/1.1 #{status} Test\r\n"
     fields.each { |name, value| response << "#{name}: #{value}\r\n" }
-    @responses << (response.b << "\r\n" << payload.b)
+    response.b << "\r\n" << payload.b
   end
 
-  def received(method, path)
+  def received(method, path, token: "td_test")
     refute_empty @requests
     request = @requests.pop(true)
     assert_equal method, request.method
     assert_equal "/gateway/api/v2#{path}", request.path
-    assert_equal "Bearer td_test", request.headers["authorization"]
+    if token
+      assert_equal "Bearer #{token}", request.headers["authorization"]
+    else
+      refute request.headers.key?("authorization")
+    end
     assert_equal "mailtd-ruby/#{MailTd::VERSION}", request.headers["user-agent"]
     request
   end
@@ -58,8 +68,9 @@ class MailTdTest < Minitest::Test
           headers[name.downcase] = value.strip
         end
         body = socket.read(headers.fetch("content-length", "0").to_i)
-        @requests << Request.new(method, path, headers, body)
-        socket.write(@responses.pop(true)) unless @responses.empty?
+        request = Request.new(method, path, headers, body)
+        @requests << request
+        socket.write(@responses.pop(true).call(request)) unless @responses.empty?
       ensure
         socket.close
       end

@@ -16,7 +16,7 @@
 Receive email in a password-protected mailbox or give each integration test its own private inbox.
 Version 3 uses Ruby's `Net::HTTP` and `JSON` libraries to access the [Mail.td HTTP API v2](https://mail.td/api/v2/docs).
 
-[Installation](#installation) · [Private inboxes](#private-inboxes) · [Personal mailboxes](#personal-mailboxes) · [Live messages](#live-messages) · [Errors](#errors-and-retries)
+[Installation](#installation) · [Quick mailbox](#quick-mailbox) · [Private inboxes](#private-inboxes) · [Personal mailboxes](#personal-mailboxes) · [Live messages](#live-messages) · [Errors](#errors-and-retries)
 
 ## Installation
 
@@ -34,10 +34,36 @@ source "https://rubygems.org"
 gem "mailtd", "~> 3.0"
 ```
 
-Then run `bundle install`.
+Run `bundle install`. Save an example as `example.rb` and run `bundle exec ruby example.rb`.
+The examples use the live API by default. JSON objects are returned as Ruby hashes with string keys.
 
-In your personal workspace, create an [API token](https://mail.td/pro/tokens) with `personal_full` access to run both examples.
-The examples use the live API by default. In Bash, enter the token without saving it in shell history.
+## Quick mailbox
+
+The generated password is six characters long and includes uppercase letters, lowercase letters and digits.
+
+Create a random mailbox without an API token. The guest client solves proof of work automatically.
+Use the returned mailbox token in a separate client to read messages.
+
+```ruby
+require "mailtd"
+
+account = MailTd::Client.guest.quick
+reader = MailTd::Client.new(token: account.fetch("token"))
+puts "Send a test email to #{account.fetch('address')}"
+message = reader.mailboxes.wait_for_email(account.fetch("id"), timeout: 60)
+puts message ? "Message received" : "No message yet"
+```
+
+`quick` returns a hash with `"id"`, `"address"`, `"token"` and `"password"`.
+Keep the token and generated password secret. Save the password securely to reopen the mailbox later.
+The SDK chooses the default system domain or the first available one.
+For a local server, pass `base_url: "http://127.0.0.1:8080"` to both `Client.guest` and `Client.new`.
+The SDK appends `/api/v2` automatically.
+
+### Using an API token
+
+For authenticated examples, create a personal [API token](https://mail.td/pro/tokens) with
+`personal_full` access. In Bash, enter it without saving it in shell history.
 
 ```bash
 read -r -s -p "Mail.td API token: " MAILTD_TOKEN
@@ -45,8 +71,17 @@ echo
 export MAILTD_TOKEN
 ```
 
-Save either example as `example.rb` and run `bundle exec ruby example.rb`.
-JSON objects are returned as Ruby hashes with string keys.
+An authenticated client uses its existing token and never falls back to guest creation.
+
+```ruby
+require "mailtd"
+
+client = MailTd::Client.new(token: ENV.fetch("MAILTD_TOKEN"))
+account = client.quick
+reader = MailTd::Client.new(token: account.fetch("token"))
+page = reader.mailboxes.list_messages(account.fetch("id"))
+puts page.fetch("messages").size
+```
 
 ## Private inboxes
 
@@ -135,7 +170,7 @@ for the mailbox token and keep it out of logs.
 
 ## Live messages
 
-With a client from either example, subscribe to the `qa` inbox across active private domains.
+With a workspace or personal API token, subscribe to the `qa` inbox across active private domains.
 Use an exact domain instead of `"private"` to narrow the subscription.
 
 ```ruby
@@ -155,6 +190,7 @@ and deduplicate by ID after reconnecting.
 
 | Entry point | Operations |
 | --- | --- |
+| `client.quick` | Create a random mailbox and return its credentials |
 | `client.mailboxes` | Manage personal mailboxes, messages, attachments and custom domains |
 | `client.catch_all` | Inspect testing domains, inject email, wait for messages and run SMTP load tests |
 | `client.catch_all.message(domain:, id:)` | Read headers, links, text, HTML, SMTP logs, attachments or the original email |
@@ -187,6 +223,8 @@ end
 
 - `MailTd::ProtocolError` reports invalid JSON, missing message lists and malformed event frames.
   Network and TLS errors propagate to the caller.
+- `quick` does not retry HTTP or network errors. A guest can answer up to three explicit
+  challenges for a harder proof, waiting at least one second before each new attempt.
 - The SDK retries read-only GET requests up to three times on HTTP 429 and 503. It honors
   `Retry-After` or `RateLimit-Reset` and reports delays over 30 seconds immediately. Without a
   hint, delays start at 0.5 seconds and double. Writes, reads with deletion, mailbox polling
